@@ -1,7 +1,6 @@
 from html import escape
 from pathlib import Path
 
-import pandas as pd
 import streamlit as st
 
 from src.intent import ArabicFAQIntentClassifier
@@ -14,8 +13,6 @@ EMBEDDING_MODEL = "intfloat/multilingual-e5-base"
 RETRIEVAL_TOP_K = 10
 FINAL_TOP_K = 5
 RERANK_ALPHA = 0.03
-FILTER_POOL_K = 500  # candidates searched before filtering by company
-ALL = "كل الشركات"
 
 AR = {
     "account or subscription management (upgrade, renewal, closing)": "إدارة الحساب أو الاشتراك",
@@ -93,22 +90,13 @@ def load_system():
         device="cpu",
     )
     reranker = IntentAwareReranker(alpha=RERANK_ALPHA)
-    companies = pd.read_parquet(metadata_path, columns=["company"])["company"]
-    return classifier, retriever, reranker, sorted(companies.dropna().astype(str).unique())
+    return classifier, retriever, reranker
 
 
-def run_search(question: str, company: str):
+def run_search(question: str):
     intent = classifier.predict(question)
-    if company == ALL:
-        candidates = retriever.search(question, top_k=RETRIEVAL_TOP_K)
-    else:
-        pool = retriever.search(question, top_k=FILTER_POOL_K)
-        candidates = [c for c in pool if str(c["company"]) == company][:RETRIEVAL_TOP_K]
-    results = (
-        reranker.rerank(candidates, predicted_intent=intent, top_k=FINAL_TOP_K)
-        if candidates
-        else []
-    )
+    candidates = retriever.search(question, top_k=RETRIEVAL_TOP_K)
+    results = reranker.rerank(candidates, predicted_intent=intent, top_k=FINAL_TOP_K)
     return intent, results
 
 
@@ -124,7 +112,7 @@ st.markdown(
 
 try:
     with st.spinner("جاري تجهيز النظام..."):
-        classifier, retriever, reranker, companies = load_system()
+        classifier, retriever, reranker = load_system()
 except Exception as e:
     st.error(f"تعذّر تحميل النظام. أعد تحميل الصفحة. التفاصيل: {e}")
     st.stop()
@@ -137,7 +125,6 @@ with st.sidebar:
             f"{EMBEDDING_MODEL} · FAISS · top {RETRIEVAL_TOP_K} → {FINAL_TOP_K}"
         )
 
-company = st.selectbox("الشركة", [ALL] + companies)
 question = st.text_area(
     "سؤالك", key="question", height=110, placeholder="مثال: ما إجراءات إغلاق الحساب؟"
 )
@@ -152,18 +139,18 @@ if st.button("ابحث عن الإجابة", type="primary", use_container_width
     else:
         try:
             with st.spinner("جاري البحث..."):
-                intent, results = run_search(question.strip(), company)
-            st.session_state.result = (question.strip(), company, intent, results)
+                intent, results = run_search(question.strip())
+            st.session_state.result = (question.strip(), intent, results)
         except Exception as e:
             st.error(f"تعذّر تنفيذ البحث. حاول مرة أخرى. التفاصيل: {e}")
 
 # Show the result only while it still matches the current inputs
 result = st.session_state.get("result")
-if result and result[:2] == (question.strip(), company):
-    _, _, intent, results = result
+if result and result[0] == question.strip():
+    _, intent, results = result
 
     if not results:
-        st.info("لم نجد إجابة مناسبة. جرّب صياغة أخرى أو اختر «كل الشركات».")
+        st.info("لم نجد إجابة مناسبة. جرّب صياغة أخرى.")
     else:
         best = results[0]
         st.markdown(
@@ -172,8 +159,8 @@ if result and result[:2] == (question.strip(), company):
             unsafe_allow_html=True,
         )
 
-        if company == ALL and len({str(r["company"]) for r in results}) > 1:
-            st.warning("النتائج من أكثر من شركة، والرسوم والإجراءات تختلف بينها. اختر شركتك لإجابة أدق.")
+        if len({str(r["company"]) for r in results}) > 1:
+            st.warning("النتائج من أكثر من شركة، والرسوم والإجراءات تختلف بينها. تأكد من اسم الشركة في المصدر.")
 
         if dev_mode:
             c1, c2, c3 = st.columns(3)
