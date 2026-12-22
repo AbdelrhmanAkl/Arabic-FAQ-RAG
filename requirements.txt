@@ -1,9 +1,16 @@
-streamlit
-sentence-transformers
-faiss-cpu
-scikit-learn
-pandas
+# CPU-only PyTorch (skips the large NVIDIA packages)
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+
+streamlit==1.69.0
+sentence-transformers==6.3.0
+transformers==5.27.1
+faiss-cpu==1.16.1
+huggingface-hub
 numpy
-joblib
+pandas
 pyarrow
-huggingface_hub
+joblib
+
+# The intent model was trained with 1.6.1. Enable "==1.6.1" only on Python 3.12.
+scikit-learn
