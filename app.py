@@ -158,6 +158,35 @@ div[data-testid="stExpander"] details{background:var(--surface);border-color:var
 .note{font-size:.8rem;color:var(--muted);line-height:1.8}
 .foot{margin-top:2.5rem;padding-top:1rem;border-top:1px solid var(--line);font-size:.78rem;color:var(--muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:.5rem}
 .foot a{color:var(--brand);text-decoration:none}
+
+.stApp{background:#f6f7f7;color:var(--ink)}
+[data-testid="stMarkdownContainer"] p,[data-testid="stWidgetLabel"] p{color:inherit}
+textarea{color:var(--ink)!important;caret-color:var(--ink)}
+textarea::placeholder{color:#8b8b93!important}
+.block-container{padding-top:4rem}
+.hero{background:radial-gradient(120% 140% at 100% 0,#115e59 0,#12302f 45%,#111418 100%);color:#fff;border-radius:20px;padding:1.4rem 1.6rem 1.8rem;box-shadow:0 20px 40px -24px rgba(15,60,58,.55)}
+.hero-top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.8rem}
+.hero .mark{background:#fff;color:#12302f}
+.hero .logo small{color:#b9cfcd}
+.hero .status{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.18);color:#e5efee}
+.hero h1{color:#fff;font-size:clamp(1.6rem,5vw,2.25rem);line-height:1.45;margin:1.6rem 0 0;padding:0;letter-spacing:0}
+.hero p{color:#c5d8d6;margin:.35rem 0 0}
+[role="tab"]{color:var(--muted)}
+[role="tab"][aria-selected="true"]{color:var(--brand)}
+.react-aria-SelectionIndicator{background:var(--brand)!important}
+.stButton button{background:#fff}
+.stButton button[kind="primary"]{background:var(--brand);border-color:var(--brand);box-shadow:0 8px 18px -10px rgba(15,118,110,.8)}
+.stButton button[kind="primary"]:hover{background:#115e59;border-color:#115e59}
+[class*="st-key-ex"] button{border-radius:999px}
+[data-testid="stCheckbox"] label[data-selected="true"]>span+div{background:var(--brand)!important}
+div[data-testid="stExpander"] summary{color:var(--ink)}
+div[data-testid="stExpander"] summary:hover{color:var(--brand)}
+[data-testid="stAlertContainer"]{background:#fff8e6!important;color:#7a5200!important;border:1px solid #f2dfa8}
+[data-testid="stAlertContainer"] *{color:#7a5200!important}
+div[data-testid="stExpander"] summary,div[data-testid="stExpander"] summary:hover{background:#fff!important}
+[data-testid="stCheckbox"] label:not([data-selected="true"])>span+div{background:#d4d4d8!important}
+div[data-testid="stTextArea"] [data-baseweb="textarea"],div[data-testid="stTextArea"] div:has(>textarea){border-color:var(--line)!important}
+div[data-testid="stTextArea"] div:focus-within>textarea{outline:none}
 </style>
 """
 
@@ -175,17 +204,12 @@ INTENT_ALIGNMENT = (
 )
 
 
-def topbar(slot, brand: str, tagline: str, state: str, label: str) -> None:
+def hero(slot, brand: str, tagline: str, state: str, label: str) -> None:
     slot.html(
-        f'<div class="topbar"><div class="logo"><div class="mark">{escape(brand.replace("ُ", "")[:1])}</div>'
+        f'<div class="hero"><div class="hero-top"><div class="logo"><div class="mark">{escape(brand.replace("ُ", "")[:1])}</div>'
         f'<div>{escape(brand)}<small>{escape(tagline)}</small></div></div>'
         f'<span class="status {state}" role="status"><i></i>{escape(label)}</span></div>'
-    )
-
-
-def intro() -> None:
-    st.html(
-        '<div class="intro"><h1>كيف يمكننا مساعدتك؟</h1>'
+        '<h1>كيف يمكننا مساعدتك؟</h1>'
         '<p>اكتب سؤالك بالعربية، وسنعرض أقرب إجابة في قاعدة المعرفة مع مصدرها.</p></div>'
     )
 
@@ -376,22 +400,21 @@ def render_results(intent, results, elapsed_ms):
 
 
 header = st.empty()
-topbar(header, BRAND, TAGLINE, "busy", "جاري تجهيز النظام")
+hero(header, BRAND, TAGLINE, "busy", "جاري تجهيز النظام")
 
 try:
     with st.spinner("جاري تجهيز النظام... قد يستغرق التشغيل الأول بضع دقائق."):
         classifier, retriever, reranker = load_system()
 except Exception as e:
-    topbar(header, BRAND, TAGLINE, "down", "النظام غير متاح")
+    hero(header, BRAND, TAGLINE, "down", "النظام غير متاح")
     show_error("تعذّر تحميل النظام. أعد تحميل الصفحة.", e)
     st.stop()
 
-topbar(header, BRAND, TAGLINE, "ready", "النظام جاهز")
+hero(header, BRAND, TAGLINE, "ready", "النظام جاهز")
 
 search_tab, about_tab = st.tabs([":material/search: البحث", ":material/info: عن النظام"])
 
 with search_tab:
-    intro()
     question = st.text_area(
         "سؤالك", key="question", height=100, label_visibility="collapsed",
         placeholder="مثال: كيف أسترجع المبلغ بعد فشل عملية الدفع؟",
@@ -404,7 +427,7 @@ with search_tab:
         column.button(example, key=f"ex{i}", on_click=use_example, args=(example,), use_container_width=True)
 
     if search_clicked or st.session_state.pop("run_now", False):
-        st.session_state.pop("result", None)
+        st.session_state.pop("search_result", None)
         if not question.strip():
             st.warning("اكتب سؤالك أولاً.", icon=":material/edit:")
         else:
@@ -413,14 +436,17 @@ with search_tab:
                     started = perf_counter()
                     intent, results = run_search(question.strip())
                     elapsed_ms = (perf_counter() - started) * 1000
-                st.session_state.result = (question.strip(), intent, results, elapsed_ms)
+                st.session_state.search_result = {
+                    "question": question.strip(), "intent": intent,
+                    "results": results, "elapsed_ms": elapsed_ms,
+                }
             except Exception as e:
                 show_error("تعذّر تنفيذ البحث. حاول مرة أخرى.", e)
 
     # Show the result only while it still matches the current inputs
-    result = st.session_state.get("result")
-    if result and result[0] == question.strip():
-        render_results(*result[1:])
+    result = st.session_state.get("search_result")
+    if result and result["question"] == question.strip():
+        render_results(result["intent"], result["results"], result["elapsed_ms"])
 
 with about_tab:
     about(
