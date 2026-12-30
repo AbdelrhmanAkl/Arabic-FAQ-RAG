@@ -1058,11 +1058,15 @@ def knowledge_base_stats(_metadata: pd.DataFrame) -> list:
 @st.cache_data(show_spinner=False)
 def build_company_labels(_metadata: pd.DataFrame) -> dict:
     labels = {}
-    if "company" not in _metadata.columns:
+    if "company" not in _metadata.columns or "domain" not in _metadata.columns:
         return labels
-    grouped = _metadata.groupby(_metadata["company"].astype(str))["domain"].dropna().unique()
+    valid = _metadata[["company", "domain"]].dropna(subset=["company", "domain"])
+    if valid.empty:
+        return labels
+    valid = valid.assign(_company_key=valid["company"].astype(str))
+    grouped = valid.groupby("_company_key")["domain"].unique()
     for comp, doms in grouped.items():
-        dom_list = [ar_raw(d) for d in doms[:2]]
+        dom_list = list(dict.fromkeys(ar_raw(d) for d in doms[:2]))
         suffix = f" ({'، '.join(dom_list)})" if dom_list else ""
         labels[comp] = f"{ar_raw(comp)}{suffix}"
     return labels
@@ -1262,6 +1266,7 @@ with search_tab:
             b1, b2 = st.columns([3.5, 1], gap="small")
             search_clicked = b1.button(
                 "ابحث عن الإجابة",
+                key="btn_search",
                 type="primary",
                 icon=":material/search:",
                 use_container_width=True,
@@ -1275,6 +1280,7 @@ with search_tab:
         else:
             search_clicked = st.button(
                 "ابحث عن الإجابة",
+                key="btn_search",
                 type="primary",
                 icon=":material/search:",
                 use_container_width=True,
