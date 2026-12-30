@@ -1,480 +1,167 @@
-# 🧠 Arabic FAQ RAG System
+# Arabic FAQ RAG
 
-> **AI-Powered Arabic Question Answering using Semantic Retrieval, Intent Classification, and Intent-Aware Reranking**
+Arabic FAQ retrieval using multilingual E5 embeddings, FAISS vector search, intent classification and intent-aware reranking.
 
-[![Live Demo](https://img.shields.io/badge/🚀%20Live%20Demo-Streamlit-red)](https://arabic-faq-rag.streamlit.app/)
-[![Hugging Face](https://img.shields.io/badge/🤗%20Hugging%20Face-Model%20%26%20Artifacts-yellow)](https://huggingface.co/AbdelrahmanAkl/Arabic-FAQ-RAG)
-[![Python](https://img.shields.io/badge/Python-3.x-blue)](https://www.python.org/)
-[![Streamlit](https://img.shields.io/badge/Streamlit-App-FF4B4B)](https://streamlit.io/)
-[![FAISS](https://img.shields.io/badge/FAISS-Vector%20Search-green)](https://github.com/facebookresearch/faiss)
+[Live Demo](https://arabic-faq-rag.streamlit.app/) · [Models and Artifacts](https://huggingface.co/AbdelrahmanAkl/Arabic-FAQ-RAG) · [Notebook](notebooks/Arabic_FAQ_RAG.ipynb)
 
----
+## Overview
 
-## 🚀 Live Demo
+Customers ask the same question in many different ways, and keyword search often misses the match. This system retrieves existing FAQ answers by meaning, then promotes results that match the type of question being asked.
 
-### Try the application directly:
+| Knowledge base question | User question |
+|---|---|
+| كيف يمكنني إغلاق حسابي؟ | عايز أقفل حسابي نهائيًا، أعمل إيه؟ |
 
-**Arabic FAQ RAG — Live Demo**
+It is retrieval only: no generative model writes or rewrites the answers.
 
-https://arabic-faq-rag.streamlit.app/
-
-The deployed application allows users to ask Arabic questions and retrieve the most relevant FAQ answers using semantic search and intent-aware reranking.
-
----
-
-## 📌 Project Overview
-
-**Arabic FAQ RAG** is an intelligent Arabic question-answering and retrieval system designed to solve a common problem in FAQ and customer-support systems:
-
-> How can we retrieve the correct answer when users ask the same question using completely different wording?
-
-Traditional keyword-based search can fail when two questions have similar meanings but different words.
-
-For example:
-
-**Knowledge Base Question:**
-
-> كيف يمكنني إغلاق حسابي؟
-
-**User Question:**
-
-> عايز أقفل حسابي نهائيًا، أعمل إيه؟
-
-Although the wording is different, the intent and meaning are highly similar.
-
-This project addresses this problem using:
-
-* **Multilingual E5 embeddings**
-* **Semantic vector search**
-* **FAISS**
-* **Arabic intent classification**
-* **Intent-aware reranking**
-* **Streamlit deployment**
-
----
-
-## 🎯 Main Objective
-
-The main goal is to build a retrieval system that can:
-
-1. Understand the semantic meaning of Arabic questions.
-2. Identify the user's intent.
-3. Search a large FAQ knowledge base efficiently.
-4. Retrieve the most semantically relevant candidates.
-5. Re-rank the candidates according to both semantic similarity and intent compatibility.
-6. Return the best matching FAQ answer and its source information.
-
----
-
-# 🏗️ System Architecture
+## How It Works
 
 ```text
-                    User
-                     │
-                     ▼
-             Arabic Question
-                     │
-                     ▼
-        ┌─────────────────────────┐
-        │   Intent Classification │
-        └────────────┬────────────┘
-                     │
-                     ▼
-        ┌─────────────────────────┐
-        │ Multilingual E5 Encoder │
-        │   Query Embedding       │
-        └────────────┬────────────┘
-                     │
-                     ▼
-        ┌─────────────────────────┐
-        │      FAISS Search       │
-        │  Semantic Vector Search │
-        └────────────┬────────────┘
-                     │
-                     ▼
-              Top-K Candidates
-                     │
-                     ▼
-        ┌─────────────────────────┐
-        │ Intent-Aware Reranking  │
-        │ Similarity + Intent     │
-        └────────────┬────────────┘
-                     │
-                     ▼
-               Top Results
-                     │
-                     ▼
-        Answer + Source Information
-                     │
-                     ▼
-               Streamlit UI
+Arabic question
+   ├── Intent classifier (TF-IDF + LinearSVC) ──> predicted question type
+   └── E5 encoder ──> FAISS search (Top 10)
+                              │
+              Intent-aware reranking (Top 5)
+                              │
+                   Answer and its source
 ```
 
----
+1. **Intent classification.** A TF-IDF (character 3-5 grams) and LinearSVC pipeline predicts one of 8 question types.
+2. **Embedding.** The question is encoded with `intfloat/multilingual-e5-base` (768 dimensions, normalized, `query:` prefix).
+3. **Retrieval.** A FAISS `IndexFlatIP` index returns the 10 nearest FAQ chunks.
+4. **Reranking.** Candidates with the predicted question type receive a small bonus:
 
-# 🔍 How It Works
+   ```text
+   final_score = e5_score + 0.03 * intent_match    (intent_match is 0 or 1)
+   ```
 
-## 1. Intent Classification
+5. **Response.** The app shows the best answer with its company, country and domain, followed by related questions. A developer mode exposes scores and IDs.
 
-The system first predicts the intent behind the user's question.
+### Question Types
 
-Examples:
+- Account or subscription management
+- Availability, coverage or delivery time
+- Billing dispute or account charge
+- Comparison between products or plans
+- Policy (refund, cancellation, warranty, exchange)
+- Pricing or fees
+- Product or plan details
+- Troubleshooting
 
-```text
-"أريد إغلاق حسابي"
-→ Account / Subscription Management
+## Evaluation
 
-"ليه اتخصم مني مبلغ؟"
-→ Billing Dispute
+Measured on a held-out set of 500 queries.
 
-"الدفع فشل عندي"
-→ Troubleshooting
-```
+**Intent classifier**
 
-This provides an additional understanding signal beyond semantic similarity.
+| Metric | Score |
+|---|---|
+| Accuracy | 89.60% |
+| Macro F1 | 89.46% |
 
----
+**Question-type match of retrieved results**
 
-## 2. Semantic Embeddings
+| Strategy | Top-1 | Top-3 (unique results) |
+|---|---|---|
+| E5 only | 21.80% | 46.60% |
+| E5 + BGE reranker | 21.80% | 47.60% |
+| E5 + predicted intent (used in the app) | 78.00% | 79.80% |
+| E5 + true intent (upper bound) | 85.20% | 85.20% |
 
-The system uses:
+These figures show how often results have the correct **question type**. They do not measure whether the returned answer is correct. The reranking weight was also selected on these same 500 queries, so the reranking results may be optimistic.
 
-**`intfloat/multilingual-e5-base`**
+## Knowledge Base
 
-to transform Arabic questions into dense vector representations.
+| Item | Count |
+|---|---|
+| Source FAQ records | 27,427 |
+| Indexed chunks | 164,456 |
+| Unique chunk texts | 41,179 |
 
-Instead of relying only on exact keyword matching, the system compares the semantic meaning of questions.
+Each entry carries the question, answer, company, domain, country and question type.
 
-```text
-Question
-   ↓
-E5 Embedding
-   ↓
-Dense Vector
-```
+## Getting Started
 
----
+### Requirements
 
-## 3. FAISS Vector Search
+- Python 3.12 is recommended. The intent model was trained with `scikit-learn==1.6.1`; pin that version in `requirements.txt`.
+- An internet connection on first run, to download the models and artifacts.
 
-The generated query embedding is searched against the FAQ vector index using **FAISS**.
-
-The knowledge base contains approximately:
-
-**164,456 FAQ chunks**
-
-with:
-
-* 768-dimensional embeddings
-* Arabic questions and answers
-* company information
-* domain information
-* country information
-* intent/question-type metadata
-
-FAISS retrieves the most semantically similar candidates efficiently.
-
----
-
-## 4. Intent-Aware Reranking
-
-The initial retrieval stage returns the top candidates based on semantic similarity.
-
-The system then applies an additional reranking step.
-
-The final score is based on:
-
-```text
-Final Score =
-E5 Similarity Score
-+
-Intent Matching Signal
-```
-
-This helps prioritize results that are not only semantically similar, but also aligned with the predicted user intent.
-
----
-
-## 5. Final Answer
-
-The system returns the best matching FAQ answer together with useful source metadata such as:
-
-* FAQ ID
-* Company
-* Country
-* Domain
-* Intent
-* Similarity score
-* Final reranking score
-
-This makes the retrieval process more transparent and easier to inspect.
-
----
-
-# ✨ Key Features
-
-* 🇦🇪 Arabic semantic question retrieval
-* 🧠 Intent classification
-* 🔎 Semantic search with Multilingual E5
-* ⚡ FAISS vector similarity search
-* 🎯 Intent-aware reranking
-* 📚 Large-scale FAQ knowledge base
-* 📊 Retrieval scores and source transparency
-* 🌐 Streamlit web application
-* 🤗 Hugging Face artifact hosting
-* ☁️ Cloud deployment
-* 💻 Local deployment support
-
----
-
-# 🛠️ Tech Stack
-
-| Component           | Technology                      |
-| ------------------- | ------------------------------- |
-| Language            | Python                          |
-| UI                  | Streamlit                       |
-| Embeddings          | `intfloat/multilingual-e5-base` |
-| Vector Search       | FAISS                           |
-| ML                  | Scikit-learn                    |
-| Data Processing     | Pandas / PyArrow                |
-| Model Serialization | Joblib                          |
-| Artifact Hosting    | Hugging Face Hub                |
-| Source Control      | Git / GitHub                    |
-| Deployment          | Streamlit Community Cloud       |
-
----
-
-# 📂 Project Structure
-
-```text
-Arabic-FAQ-RAG/
-│
-├── app.py
-├── requirements.txt
-├── README.md
-├── .gitignore
-│
-├── src/
-│   ├── intent.py
-│   ├── retrieval.py
-│   └── reranking.py
-│
-├── notebooks/
-│   └── Arabic_FAQ_RAG.ipynb
-│
-├── data/
-│   ├── train_chunks.faiss
-│   └── train_chunks_metadata_v2.parquet
-│
-└── models/
-    └── intent_classifier.joblib
-```
-
-Large artifacts are hosted separately on Hugging Face rather than stored directly in the Git repository.
-
----
-
-# 📊 Knowledge Base
-
-The retrieval index contains approximately:
-
-* **164,456 indexed FAQ chunks**
-* **768-dimensional embeddings**
-* Arabic questions and answers
-* Multiple companies
-* Multiple domains
-* Multiple countries
-* Intent/question-type metadata
-
-The system uses these indexed vectors to perform semantic retrieval.
-
----
-
-# 🧪 Example Queries
-
-### Example 1 — Account Management
-
-```text
-عايز أقفل حسابي نهائيًا، أعمل إيه؟
-```
-
-### Example 2 — Billing
-
-```text
-ليه لقيت رسوم زيادة في الفاتورة بتاعتي؟
-```
-
-### Example 3 — Payment
-
-```text
-الدفع فشل عندي والمبلغ اتخصم، هيرجع إمتى؟
-```
-
-### Example 4 — Refund
-
-```text
-إيه شروط استرجاع فلوسي؟
-```
-
-### Example 5 — Subscription
-
-```text
-هل فيه فترة مجانية قبل ما أبدأ الاشتراك؟
-```
-
----
-
-# 🧪 Evaluation & Testing
-
-The system was tested using multiple Arabic queries covering different intents and user phrasings.
-
-Testing focused on:
-
-* Intent prediction
-* Semantic retrieval quality
-* Top-K candidate retrieval
-* Reranking behavior
-* Final answer relevance
-* Edge cases
-* Source transparency
-
-The evaluation process was designed to verify that the system can retrieve semantically relevant FAQs even when the user's wording differs from the original knowledge-base question.
-
----
-
-# 💻 Local Installation
-
-Clone the repository:
+### Installation
 
 ```bash
 git clone https://github.com/AbdelrhmanAkl/Arabic-FAQ-RAG.git
 cd Arabic-FAQ-RAG
-```
-
-Create a virtual environment:
-
-```bash
 python -m venv venv
 ```
 
-Activate it on Windows:
+Activate the environment:
 
-```powershell
+```bash
+# Windows (PowerShell)
 .\venv\Scripts\Activate.ps1
+
+# Linux / macOS
+source venv/bin/activate
 ```
 
-Install dependencies:
+Install and run:
 
 ```bash
 pip install -r requirements.txt
-```
-
-Run the application:
-
-```bash
 streamlit run app.py
 ```
 
-The application will automatically use local artifacts when available.
+### Artifacts
 
-If the artifacts are not present locally, the application downloads them from the Hugging Face repository.
-
----
-
-# 🤗 Model & Data Artifacts
-
-The large retrieval and classification artifacts are hosted on Hugging Face:
-
-**Arabic FAQ RAG — Hugging Face**
-
-https://huggingface.co/AbdelrahmanAkl/Arabic-FAQ-RAG
-
-Hosted artifacts include:
+Large files are not stored in Git. The app uses local copies if present, and otherwise downloads them from [Hugging Face](https://huggingface.co/AbdelrahmanAkl/Arabic-FAQ-RAG):
 
 ```text
-data/
-├── train_chunks.faiss
-└── train_chunks_metadata_v2.parquet
-
-models/
-└── intent_classifier.joblib
+data/train_chunks.faiss
+data/train_chunks_metadata_v2.parquet
+models/intent_classifier.joblib
 ```
 
----
+## Project Structure
 
-# 🌐 Deployment
+```text
+Arabic-FAQ-RAG/
+├── app.py                      # Streamlit interface
+├── requirements.txt
+├── src/
+│   ├── intent.py               # Intent classifier wrapper
+│   ├── retrieval.py            # E5 + FAISS retrieval
+│   └── reranking.py            # Intent-aware reranker
+└── notebooks/
+    └── Arabic_FAQ_RAG.ipynb    # Data preparation, experiments and evaluation
+```
 
-The application is deployed using Streamlit Community Cloud.
+## Example Queries
 
-### Live Application
+```text
+عايز أقفل حسابي نهائيًا، أعمل إيه؟
+ليه لقيت رسوم زيادة في الفاتورة بتاعتي؟
+الدفع فشل عندي والمبلغ اتخصم، هيرجع إمتى؟
+إيه شروط استرجاع فلوسي؟
+هل فيه فترة مجانية قبل ما أبدأ الاشتراك؟
+```
 
-https://arabic-faq-rag.streamlit.app/
+## Limitations
 
-### Source Code
+- Answers can come from different companies, so fees and procedures should be checked against the source shown.
+- The app has no confidence threshold and may return a result for a question the knowledge base cannot answer.
+- About 75% of indexed chunk slots are duplicate text.
+- Official answer-level retrieval metrics (Recall@K, MRR) are not yet reported.
 
-https://github.com/AbdelrhmanAkl/Arabic-FAQ-RAG
+## Roadmap
 
-### Hugging Face
+- Answer-level evaluation with Recall@K and MRR
+- Confidence estimation and rejection of unanswerable questions
+- Index deduplication
+- Hybrid keyword and semantic retrieval
+- Better dialect handling
+- LLM answer generation grounded in retrieved results
 
-https://huggingface.co/AbdelrahmanAkl/Arabic-FAQ-RAG
+## Author
 
----
-
-# 🔗 Project Links
-
-| Resource        | Link                                                 |
-| --------------- | ---------------------------------------------------- |
-| 🚀 Live Demo    | https://arabic-faq-rag.streamlit.app/                |
-| 💻 GitHub       | https://github.com/AbdelrhmanAkl/Arabic-FAQ-RAG      |
-| 🤗 Hugging Face | https://huggingface.co/AbdelrahmanAkl/Arabic-FAQ-RAG |
-
----
-
-# ⚠️ Limitations
-
-This project is primarily a **retrieval-based Arabic FAQ system**.
-
-It does not currently use a generative LLM to generate new answers from retrieved context.
-
-Instead, it retrieves existing FAQ answers from the indexed knowledge base.
-
-This design helps keep responses grounded in the available FAQ data and reduces the risk of generating unsupported information.
-
----
-
-# 🔮 Future Improvements
-
-Potential future improvements include:
-
-* Adding an LLM generation layer
-* Full Retrieval-Augmented Generation pipeline
-* Conversation memory
-* Query rewriting
-* Hybrid keyword + semantic retrieval
-* Advanced cross-encoder reranking
-* Better Arabic dialect handling
-* Retrieval evaluation metrics such as Recall@K and MRR
-* Confidence estimation
-* Feedback-based retrieval improvement
-* Multilingual expansion
-
----
-
-# 👨‍💻 Author
-
-**Eng.Abdelrahman Ahmed Akl**
-
-AI / ML Engineer focused on:
-
-* Artificial Intelligence
-* Machine Learning
-* NLP
-* LLMs
-* AI Agents
-* Retrieval-Augmented Generation
-
----
-
-## ⭐ Project
-
-If you find this project useful or interesting, consider giving the repository a ⭐ on GitHub.
+**Eng. Abdelrahman Ahmed Akl**, AI / ML Engineer
